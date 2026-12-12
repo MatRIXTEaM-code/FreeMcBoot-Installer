@@ -2,6 +2,10 @@ name: Build [All]
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Pre-release tag to publish, e.g. v1-matrix1 (leave empty to only build)'
+        required: false
   push:
     paths:
       - 'installer/**'
@@ -47,18 +51,47 @@ jobs:
 
     - name: Upload artifact
       if: ${{ success() }}
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
         name: FMCB-${{ env.SHA8 }}
         path: |
             FMCB*.7z
+        if-no-files-found: error
 
-    - name: Create release
-      if: github.ref == 'refs/heads/master'
-      uses: marvinpinto/action-automatic-releases@latest
+  release:
+    needs: build-packages
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - uses: actions/download-artifact@v4
       with:
-        repo_token: "${{ secrets.GITHUB_TOKEN }}"
-        automatic_release_tag: "latest"
-        title: "FreeMcBoot"
-        files: |
-            FMCB*.7z
+        path: dl
+        merge-multiple: true
+
+    - name: Checksums and notes
+      run: |
+        cd dl && ls -la && sha256sum FMCB*.7z > SHA256SUMS.txt && cat SHA256SUMS.txt && cd ..
+        cat > notes.md <<EOF
+        # FreeMcBoot Installer ${TAG} (fork pre-release)
+
+        Unofficial build of the MatRIXTEaM-code fork of [israpps/FreeMcBoot-Installer](https://github.com/israpps/FreeMcBoot-Installer),
+        built from source by GitHub Actions at commit ${GITHUB_SHA::8}. It is a pre-release and has not been tested on every console model.
+
+        The archives hold the installer for a standard USB drive and the exFAT-USB variant. Unpack to a USB drive and follow
+        the upstream README. Check each download against SHA256SUMS.txt.
+
+        Back up your memory card before installing. If it misbehaves, report it on the
+        [upstream tracker](https://github.com/israpps/FreeMcBoot-Installer/issues) if it also happens with the official build.
+        EOF
+        sed -i 's/^        //' notes.md
+
+    - name: Publish
+      run: |
+        gh release create "$TAG" dl/FMCB*.7z dl/SHA256SUMS.txt \
+          --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          --title "FreeMcBoot Installer $TAG (fork pre-release)" --notes-file notes.md --prerelease
