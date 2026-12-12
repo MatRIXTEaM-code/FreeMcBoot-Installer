@@ -18,36 +18,29 @@ on:
 jobs:
   build-packages:
     runs-on: ubuntu-latest
-    container: ps2dev/ps2dev:v1.0
     steps:
-    - name: Install dependencies
-      run: |
-        apk add build-base git zip p7zip
-
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v4
       with:
         fetch-depth: 0
 
-    - run: |
-        git config --global --add safe.directory "$GITHUB_WORKSPACE"
-        git fetch
-
     - name: Get short SHA
-      id: slug
       run: echo "SHA8=$(echo ${GITHUB_SHA} | cut -c1-8)" >> $GITHUB_ENV
 
-    - name: Compile
+    - name: Compile and pack (ps2dev container)
       run: |
-        cd installer
-        make rebuild FMCB_INSTALLER_VERSION=${{ env.SHA8 }} EE_BIN_DIR=../installer_res/ 
-        make rebuild FMCB_INSTALLER_VERSION=${{ env.SHA8 }} EE_BIN_DIR=../installer_res/ EXFAT=1
-
-    - name: Prepare folder for Release
-      run: |
-        cd installer_res
-        ls
-        chmod +x ./pack.sh
-        ./pack.sh
+        docker run --rm -v "$PWD":/work -w /work -e SHA8 ps2dev/ps2dev:v1.0 sh -c '
+          set -e
+          apk add build-base git zip p7zip
+          git config --global --add safe.directory /work
+          cd installer
+          make rebuild FMCB_INSTALLER_VERSION=$SHA8 EE_BIN_DIR=../installer_res/
+          make rebuild FMCB_INSTALLER_VERSION=$SHA8 EE_BIN_DIR=../installer_res/ EXFAT=1
+          cd ../installer_res
+          ls
+          chmod +x ./pack.sh
+          ./pack.sh
+        '
+        ls -la FMCB*.7z
 
     - name: Upload artifact
       if: ${{ success() }}
@@ -82,8 +75,9 @@ jobs:
         Unofficial build of the MatRIXTEaM-code fork of [israpps/FreeMcBoot-Installer](https://github.com/israpps/FreeMcBoot-Installer),
         built from source by GitHub Actions at commit ${GITHUB_SHA::8}. It is a pre-release and has not been tested on every console model.
 
-        The archives hold the installer for a standard USB drive and the exFAT-USB variant. Unpack to a USB drive and follow
-        the upstream README. Check each download against SHA256SUMS.txt.
+        There is one archive per FreeMcBoot version (1953, 1963, 1964, 1965 and 1966). Each holds the installer for a standard
+        USB drive and the exFAT-USB variant. Unpack to a USB drive and follow the upstream README.
+        Check each download against SHA256SUMS.txt.
 
         Back up your memory card before installing. If it misbehaves, report it on the
         [upstream tracker](https://github.com/israpps/FreeMcBoot-Installer/issues) if it also happens with the official build.
